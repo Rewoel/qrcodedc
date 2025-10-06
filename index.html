@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QR-Code-Link-Extraktor</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        'gemini-blue': '#1a73e8',
+                        'gemini-light': '#e8f0fe',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Set default font and background */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f7f7;
+        }
+        /* Custom styling for the file input button */
+        .file-upload-label {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem 1.5rem;
+            background-color: #1a73e8;
+            color: white;
+            border-radius: 0.5rem;
+            cursor: pointer;
+            transition: background-color 0.3s, transform 0.1s;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.06);
+            font-weight: 600;
+        }
+        .file-upload-label:hover {
+            background-color: #155bb5;
+        }
+        .file-upload-label:active {
+            transform: scale(0.98);
+        }
+        /* Hide the actual file input */
+        #qrCodeFile {
+            opacity: 0;
+            position: absolute;
+            z-index: -1;
+            width: 0.1px;
+            height: 0.1px;
+        }
+    </style>
+    <!-- jsQR Library CDN for decoding the QR Code from the image -->
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.1.0/dist/jsQR.min.js"></script>
+</head>
+<body class="p-4 sm:p-8 min-h-screen flex items-start justify-center">
+
+    <div class="w-full max-w-xl bg-white p-6 sm:p-8 rounded-xl shadow-2xl border border-gray-100">
+        <h1 class="text-3xl font-bold text-gray-800 mb-2">QR-Code-Entschlüsseler</h1>
+        <p class="text-gray-500 mb-6">Lade ein Bild mit einem QR-Code hoch, um den enthaltenen Link auszulesen.</p>
+
+        <!-- Input Section -->
+        <div class="space-y-4">
+            <input type="file" id="qrCodeFile" accept="image/*" onchange="handleFileUpload()">
+            <label for="qrCodeFile" class="file-upload-label">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                </svg>
+                QR-Code Bild hochladen
+            </label>
+        </div>
+
+        <!-- Hidden Canvas for image processing -->
+        <canvas id="qrCanvas" style="display: none;"></canvas>
+
+        <!-- Status & Result Section -->
+        <div id="statusArea" class="mt-8">
+            <!-- Loading Spinner -->
+            <div id="loading" class="hidden flex items-center justify-center text-gemini-blue space-x-2">
+                <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-gemini-blue"></div>
+                <span class="text-lg font-medium">QR-Code wird analysiert...</span>
+            </div>
+
+            <!-- Result Display -->
+            <div id="resultCard" class="hidden p-5 bg-green-50 border-l-4 border-green-500 rounded-lg shadow-md">
+                <p class="text-lg font-semibold text-green-800 mb-2 flex items-center">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.881a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                    </svg>
+                    Gefundener Link:
+                </p>
+                <a id="resultLink" href="#" target="_blank" class="block text-gemini-blue underline break-all hover:text-blue-600 transition duration-150"></a>
+                
+                <button onclick="copyToClipboard()" class="mt-4 w-full sm:w-auto px-4 py-2 bg-gemini-blue text-white rounded-lg hover:bg-blue-600 transition duration-150 flex items-center justify-center text-sm font-medium">
+                    <svg id="copyIcon" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7v8a2 2 0 002 2h6M8 7V5a2 2 0 012-2h4.586a1 1 0 01.707.293l4.414 4.414a1 1 0 01.293.707V15a2 2 0 01-2 2h-2M8 7h6" />
+                    </svg>
+                    <svg id="copiedIcon" class="hidden h-4 w-4 mr-1 text-green-400" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" />
+                    </svg>
+                    <span id="copyText">Link in die Zwischenablage kopieren</span>
+                </button>
+            </div>
+
+            <!-- Error Display -->
+            <div id="errorCard" class="hidden p-5 bg-red-50 border-l-4 border-red-500 rounded-lg shadow-md">
+                <p id="errorMessage" class="text-red-800 font-medium">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 inline-block mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    Es ist ein Fehler aufgetreten.
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // DOM Elemente
+        const fileInput = document.getElementById('qrCodeFile');
+        const qrCanvas = document.getElementById('qrCanvas');
+        const ctx = qrCanvas.getContext('2d');
+        const loading = document.getElementById('loading');
+        const resultCard = document.getElementById('resultCard');
+        const resultLink = document.getElementById('resultLink');
+        const errorCard = document.getElementById('errorCard');
+        const errorMessage = document.getElementById('errorMessage');
+
+        /**
+         * Zeigt den Ladezustand an und versteckt Ergebnisse/Fehler.
+         * @param {boolean} show - Ob der Ladezustand angezeigt werden soll.
+         */
+        function showLoading(show) {
+            loading.classList.toggle('hidden', !show);
+            resultCard.classList.add('hidden');
+            errorCard.classList.add('hidden');
+        }
+
+        /**
+         * Zeigt die Ergebnisse an.
+         * @param {string} data - Der entschlüsselte QR-Code-Inhalt.
+         */
+        function showResult(data) {
+            showLoading(false);
+            resultLink.href = data;
+            resultLink.textContent = data;
+            resultCard.classList.remove('hidden');
+            // Reset copy button state
+            document.getElementById('copyIcon').classList.remove('hidden');
+            document.getElementById('copiedIcon').classList.add('hidden');
+            document.getElementById('copyText').textContent = 'Link in die Zwischenablage kopieren';
+        }
+
+        /**
+         * Zeigt eine Fehlermeldung an.
+         * @param {string} message - Die anzuzeigende Fehlermeldung.
+         */
+        function showError(message) {
+            showLoading(false);
+            errorMessage.textContent = message;
+            errorCard.classList.remove('hidden');
+        }
+
+        /**
+         * Liest das hochgeladene Bild und startet die Entschlüsselung.
+         */
+        function handleFileUpload() {
+            const file = fileInput.files[0];
+            if (!file) return;
+
+            showLoading(true);
+
+            const reader = new FileReader();
+
+            reader.onload = function(e) {
+                const img = new Image();
+                img.onload = function() {
+                    decodeQRCode(img);
+                };
+                img.onerror = function() {
+                    showError("Fehler beim Laden des Bildes.");
+                };
+                img.src = e.target.result;
+            };
+
+            reader.onerror = function() {
+                showError("Fehler beim Lesen der Datei.");
+            };
+
+            reader.readAsDataURL(file);
+        }
+
+        /**
+         * Führt die QR-Code-Entschlüsselung auf der Basis des geladenen Bildes durch.
+         * @param {Image} img - Das geladene Image-Objekt.
+         */
+        function decodeQRCode(img) {
+            try {
+                // Skaliere das Bild auf die Canvas-Größe (optional, kann aber bei großen Bildern helfen)
+                qrCanvas.width = img.width;
+                qrCanvas.height = img.height;
+
+                // Zeichne das Bild auf das Canvas
+                ctx.drawImage(img, 0, 0, img.width, img.height);
+
+                // Holen der Bilddaten vom Canvas
+                const imageData = ctx.getImageData(0, 0, img.width, img.height);
+
+                // jsQR aufrufen
+                const code = jsQR(imageData.data, imageData.width, imageData.height);
+
+                if (code) {
+                    console.log("Gefundener QR-Code:", code.data);
+                    showResult(code.data);
+                } else {
+                    showError("Auf diesem Bild wurde kein gültiger QR-Code gefunden.");
+                }
+            } catch (e) {
+                console.error("Entschlüsselungsfehler:", e);
+                showError("Ein unerwarteter Fehler ist während der Entschlüsselung aufgetreten.");
+            }
+        }
+
+        /**
+         * Kopiert den gefundenen Link in die Zwischenablage und zeigt eine Bestätigung an.
+         */
+        function copyToClipboard() {
+            const textToCopy = resultLink.textContent;
+            
+            // Verwenden Sie document.execCommand('copy'), da navigator.clipboard in iframes oft eingeschränkt ist.
+            const tempInput = document.createElement('input');
+            tempInput.value = textToCopy;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            
+            try {
+                document.execCommand('copy');
+                document.getElementById('copyIcon').classList.add('hidden');
+                document.getElementById('copiedIcon').classList.remove('hidden');
+                document.getElementById('copyText').textContent = 'Kopiert!';
+                
+                // Setze den Text nach 3 Sekunden zurück
+                setTimeout(() => {
+                    document.getElementById('copyIcon').classList.remove('hidden');
+                    document.getElementById('copiedIcon').classList.add('hidden');
+                    document.getElementById('copyText').textContent = 'Link in die Zwischenablage kopieren';
+                }, 3000);
+
+            } catch (err) {
+                console.error('Kopieren fehlgeschlagen: ', err);
+                // Fallback für den Benutzer (muss manuell kopiert werden)
+                showError("Kopieren in die Zwischenablage fehlgeschlagen. Bitte manuell kopieren: " + textToCopy);
+            } finally {
+                document.body.removeChild(tempInput);
+            }
+        }
+
+        // Initialisierung: Verstecke die Statusbereiche
+        document.addEventListener('DOMContentLoaded', () => {
+            resultCard.classList.add('hidden');
+            errorCard.classList.add('hidden');
+            loading.classList.add('hidden');
+        });
+
+    </script>
+
+</body>
+</html>
